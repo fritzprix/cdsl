@@ -116,6 +116,17 @@ rbtreeNode_t* cdsl_rbtreeInsert(rbtreeRoot_t* rootp, rbtreeNode_t* item, BOOL is
 	rbtreeNode_t* replaced = NULL;
 	rootp->entry = insert_rc(rootp->entry, item, &color, &dir,
 			(is_set ? &replaced : NULL));
+	/*
+	 * resolve_red_red() repaints the grandparent RED in the
+	 * both-children-RED case; when that grandparent happened to be the
+	 * root the tree would end up with a RED root, breaking the
+	 * "root is always black" invariant relied upon by lookup, delete
+	 * rebalancing and traversal. Repainting the root BLACK shifts every
+	 * path's black-height by the same amount, so the tree stays
+	 * consistent.
+	 */
+	if (rootp->entry)
+		PAINT_BLACK(rootp->entry);
 	__dev_log("ROTATE_COUNT : %d\n",rot_count);
 	__dev_log("stack usage : %lu\n",stack_top - stack_bottom);
 	return replaced;
@@ -167,6 +178,8 @@ rbtreeNode_t* cdsl_rbtreeDeleteReplace(rbtreeRoot_t* rootp, trkey_t key,	base_tr
 	rbtreeNode_t* del = NULL;
 	uint8_t ctx = 0;
 	rootp->entry = delete_rc(rootp->entry, key, &del, &ctx, replacer, arg);
+	if (rootp->entry)
+		PAINT_BLACK(rootp->entry);	/* root must stay black (see insert) */
 	return GET_PTR(del);
 }
 
@@ -182,6 +195,8 @@ rbtreeNode_t* cdsl_rbtreeDeleteMinReplace(rbtreeRoot_t* rootp, base_tree_replace
 	rbtreeNode_t* del = NULL;
 	uint8_t ctx = 0;
 	rootp->entry = delete_lm_rc(rootp->entry, &del, &ctx, replacer, arg);
+	if (rootp->entry)
+		PAINT_BLACK(rootp->entry);	/* root must stay black (see insert) */
 	return GET_PTR(del);
 }
 
@@ -197,6 +212,8 @@ rbtreeNode_t* cdsl_rbtreeDeleteMaxReplace(rbtreeRoot_t* rootp, base_tree_replace
 	rbtreeNode_t* del = NULL;
 	uint8_t ctx = 0;
 	rootp->entry = delete_rm_rc(rootp->entry, &del, &ctx, replacer, arg);
+	if (rootp->entry)
+		PAINT_BLACK(rootp->entry);	/* root must stay black (see insert) */
 	return GET_PTR(del);
 }
 
@@ -274,21 +291,67 @@ static rbtreeNode_t* delete_rc(rbtreeNode_t* sub_root_c, trkey_t key,	rbtreeNode
 		// otherwise, perform default hole handling
 	}
 	if (GET_PTR(sub_root_c)->left) {
-		GET_PTR(sub_root_c)->left = up_from_rightmost_rc(GET_PTR(sub_root_c)->left, &sub_root_c, ctx);
-		GET_PTR(sub_root_c)->right = GET_PTR(*rm)->right;
+		/*
+		 * N = sub_root_c is the node being deleted; P is its in-order
+		 * predecessor (rightmost node of N's left subtree). P replaces
+		 * N: P->left = N's left subtree with P unlinked from it,
+		 * P->right = N's right subtree.
+		 *
+		 * The original code wrote
+		 *     GET_PTR(sub_root_c)->left = up_from_rightmost_rc(
+		 *         GET_PTR(sub_root_c)->left, &sub_root_c, ctx);
+		 * while up_from_rightmost_rc() overwrites sub_root_c through its
+		 * second argument. The assignment target therefore depended on
+		 * the unspecified evaluation order of the assignment operands:
+		 * compilers that evaluate the left-hand side first linked the
+		 * shrunk left subtree into the deleted node N instead of into P
+		 * and silently dropped that whole subtree. Use explicit locals.
+		 */
+		rbtreeNode_t* np = sub_root_c;
+		rbtreeNode_t* pp = NULL;
+		rbtreeNode_t* nl = up_from_rightmost_rc(GET_PTR(np)->left, &pp, ctx);
+		if (GET_COLOR(np) == BLACK && GET_COLOR(pp) == RED) {
+			/*
+			 * P inherits N's color: a red P moving into the slot of a
+			 * black N would lose one black height on every path.
+			 */
+			PAINT_BLACK(pp);
+		}
+		GET_PTR(pp)->left = nl;
+		GET_PTR(pp)->right = GET_PTR(np)->right;
+		sub_root_c = pp;
 		if (*ctx & (1 << CTX_BB)) {
 			sub_root_c = resolve_black_black(sub_root_c, CTX_LEFT, ctx);
 		}
 		return sub_root_c;
 	} else if (GET_PTR(sub_root_c)->right) {
-		GET_PTR(sub_root_c)->right = up_from_leftmost_rc(GET_PTR(sub_root_c)->right, &sub_root_c, ctx);
-		GET_PTR(sub_root_c)->left = GET_PTR(*rm)->left;
+		/*
+		 * mirrored case: P is the in-order successor (leftmost node of
+		 * N's right subtree) and replaces N. Same evaluation-order fix
+		 * and color inheritance as the left branch above.
+		 */
+		rbtreeNode_t* np = sub_root_c;
+		rbtreeNode_t* pp = NULL;
+		rbtreeNode_t* nr = up_from_leftmost_rc(GET_PTR(np)->right, &pp, ctx);
+		if (GET_COLOR(np) == BLACK && GET_COLOR(pp) == RED) {
+			PAINT_BLACK(pp);
+		}
+		GET_PTR(pp)->right = nr;
+		GET_PTR(pp)->left = GET_PTR(np)->left;
+		sub_root_c = pp;
 		if (*ctx & (1 << CTX_BB)) {
 			sub_root_c = resolve_black_black(sub_root_c, CTX_RIGHT, ctx);
 		}
 		return sub_root_c;
 	} else {
-		*ctx |= (1 << CTX_BB);
+		/*
+		 * leaf node: only a BLACK leaf creates a double-black situation.
+		 * Removing a RED leaf changes no black-height, so the BB alert
+		 * must not be raised for it - the original code raised it
+		 * unconditionally and over-rebalanced.
+		 */
+		if (GET_COLOR(sub_root_c) == BLACK)
+			*ctx |= (1 << CTX_BB);
 		return NULL;
 	}
 }
@@ -312,13 +375,30 @@ static rbtreeNode_t* delete_lm_rc(rbtreeNode_t* sub_root_c, rbtreeNode_t** rm, u
 			// otherwise, perform default hole handling
 		}
 		if (GET_PTR(sub_root_c)->right) {
-			GET_PTR(sub_root_c)->right = up_from_leftmost_rc(GET_PTR(sub_root_c)->right, &sub_root_c, ctx);
-			GET_PTR(sub_root_c)->left = GET_PTR(*rm)->left;
+			/*
+			 * evaluation-order-safe splice: P (the successor, leftmost
+			 * node of N's right subtree) replaces N; P->right = N's
+			 * right subtree with P unlinked, P->left = N's left subtree.
+			 * (The original relied on the assignment target being
+			 * re-read after up_from_leftmost_rc overwrote sub_root_c
+			 * through &sub_root_c - unspecified evaluation order, which
+			 * silently drops subtrees on some compilers.)
+			 */
+			rbtreeNode_t* np = sub_root_c;
+			rbtreeNode_t* pp = NULL;
+			rbtreeNode_t* nr = up_from_leftmost_rc(GET_PTR(np)->right, &pp, ctx);
+			if (GET_COLOR(np) == BLACK && GET_COLOR(pp) == RED)
+				PAINT_BLACK(pp);
+			GET_PTR(pp)->right = nr;
+			GET_PTR(pp)->left = GET_PTR(np)->left;
+			sub_root_c = pp;
 			if (*ctx & (1 << CTX_BB)) {
 				sub_root_c = resolve_black_black(sub_root_c, CTX_RIGHT, ctx);
 			}
 			return sub_root_c;
 		}
+		if (GET_COLOR(sub_root_c) == BLACK)
+			*ctx |= (1 << CTX_BB);
 		return NULL;
 	}
 	GET_PTR(sub_root_c)->left = delete_lm_rc(GET_PTR(sub_root_c)->left, rm, ctx,
@@ -350,14 +430,27 @@ static rbtreeNode_t* delete_rm_rc(rbtreeNode_t* sub_root_c,
 			// otherwise, perform default hole handling
 		}
 		if (GET_PTR(sub_root_c)->left) {
-			GET_PTR(sub_root_c)->left = up_from_rightmost_rc(
-					GET_PTR(sub_root_c)->left, &sub_root_c, ctx);
-			GET_PTR(sub_root_c)->right = GET_PTR(*rm)->right;
+			/*
+			 * evaluation-order-safe splice: P (the predecessor, rightmost
+			 * node of N's left subtree) replaces N; P->left = N's left
+			 * subtree with P unlinked, P->right = N's right subtree.
+			 * (See delete_lm_rc for the evaluation-order bug this fixes.)
+			 */
+			rbtreeNode_t* np = sub_root_c;
+			rbtreeNode_t* pp = NULL;
+			rbtreeNode_t* nl = up_from_rightmost_rc(GET_PTR(np)->left, &pp, ctx);
+			if (GET_COLOR(np) == BLACK && GET_COLOR(pp) == RED)
+				PAINT_BLACK(pp);
+			GET_PTR(pp)->left = nl;
+			GET_PTR(pp)->right = GET_PTR(np)->right;
+			sub_root_c = pp;
 			if (*ctx & (1 << CTX_BB)) {
 				sub_root_c = resolve_black_black(sub_root_c, CTX_LEFT, ctx);
 			}
 			return sub_root_c;
 		}
+		if (GET_COLOR(sub_root_c) == BLACK)
+			*ctx |= (1 << CTX_BB);
 		return NULL;
 	}
 	GET_PTR(sub_root_c)->right = delete_rm_rc(GET_PTR(sub_root_c)->right, rm,
