@@ -28,7 +28,7 @@ BOOL cdsl_hashtreeDoTest(void) {
 	person_t* p;
 	hashRoot_t root;
 
-	cdsl_hashtreeRootInit(&root);
+	cdsl_hashtreeRootInit(&root, HashCollisionPolicy_BUILD_COL_LIST);
 
 	FILE* fp = fopen("hash_inputsample.txt","r");
 
