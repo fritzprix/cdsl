@@ -11,7 +11,7 @@ VERSION=-D__MAJOR__=$(MAJOR) -D__MINOR__=$(MINOR)
 CC=$(CLANG)
 CXX=g++
 AR=llvm-ar
-PYTHON=python2
+PYTHON?=python3
 PIP=pip
 MKDIR=mkdir
 
@@ -82,11 +82,11 @@ defconf : $(CONFIG_DIR)
 
 ifeq ($(DEFCONF),)
 config : $(CONFIG_PY) $(TOOL_DIR)
-	$(PYTHON) $(CONFIG_PY) -c -i config.json
+	PYTHONPATH=$(TOOL_DIR) $(PYTHON) $(CONFIG_PY) -c -i config.json
 else
 config : $(CONFIG_PY)
 	@echo 'config path $(CONFIG_DIR)'
-	$(PYTHON) $(CONFIG_PY) -s -i $(CONFIG_DIR)/$(DEFCONF)_config -t ./config.json -o ./.config 
+	PYTHONPATH=$(TOOL_DIR) $(PYTHON) $(CONFIG_PY) -s -i $(CONFIG_DIR)/$(DEFCONF)_config -t ./config.json -o ./.config 
 endif
 
 $(CONFIG_PY):
@@ -182,8 +182,8 @@ uninstall_lib :
 uninstall_include:
 	rm -rf $(INCDIR)
 
-check : $(TEST_TARGET)
-	./$< 
+check : $(REL_CACHE_DIR) $(TEST_TARGET)
+	./$(TEST_TARGET) 
  
 	
 PHONY += clean
