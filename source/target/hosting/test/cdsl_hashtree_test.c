@@ -16,7 +16,7 @@
 
 typedef struct {
 	hashNode_t     _base;
-	char name[20];
+	char name[32];
 	int age;
 } person_t;
 
@@ -34,7 +34,7 @@ BOOL cdsl_hashtreeDoTest(void) {
 
 	int cnt;
 	for(cnt = 0;cnt < TEST_CNT; cnt++) {
-		fscanf(fp, "%s",people[cnt].name);
+		fscanf(fp, "%31s",people[cnt].name);
 		cdsl_hashtreeNodeInit(&people[cnt]._base, people[cnt].name);
 		cdsl_hashtreeInsert(&root, &people[cnt]._base);
 	}
@@ -42,9 +42,9 @@ BOOL cdsl_hashtreeDoTest(void) {
 	__dev_log("insertion complete!! \n");
 
 	fseek(fp, 0, SEEK_SET);
-	char key_buf[20];
+	char key_buf[32];
 	for(cnt = 0;cnt < TEST_CNT; cnt++) {
-		fscanf(fp, "%s",key_buf);
+		fscanf(fp, "%31s",key_buf);
 		p = (person_t*) cdsl_hashtreeLookup(&root, key_buf);
 		assert(p != NULL);
 		p = container_of(p, person_t, _base);
@@ -55,7 +55,7 @@ BOOL cdsl_hashtreeDoTest(void) {
 
 	fseek(fp,0, SEEK_SET);
 	for(cnt = 0; cnt < TEST_CNT;cnt++) {
-		fscanf(fp, "%s", key_buf);
+		fscanf(fp, "%31s", key_buf);
 		p = (person_t*) cdsl_hashtreeRemove(&root, key_buf);
 		assert(p != NULL);
 		p = container_of(p, person_t, _base);
