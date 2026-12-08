@@ -40,18 +40,18 @@ void cdsl_slistEnqueuePriority(slistEntry_t *lentry, slistNode_t *item, cdsl_gen
 	{
 		return;
 	}
-	slistNode_t **cnode = (slistNode_t **)&lentry;
-	while ((*cnode)->next != NULL)
+	slistNode_t **pslot = &lentry->head;
+	while (*pslot != NULL)
 	{
-		if (rule((*cnode)->next, item) == item)
+		if (rule(*pslot, item) == item)
 		{
-			item->next = (*cnode)->next;
-			(*cnode)->next = item;
+			item->next = *pslot;
+			*pslot = item;
 			return;
 		}
-		cnode = &(*cnode)->next;
+		pslot = &(*pslot)->next;
 	}
-	(*cnode)->next = item;
+	*pslot = item;
 }
 
 void cdsl_slistInsertAfter(slistNode_t *ahead, slistNode_t *item)
@@ -102,15 +102,15 @@ int cdsl_slistPutTail(slistEntry_t *lentry, slistNode_t *item)
 	{
 		return -1;
 	}
-	int idx = 0;
 	item->next = NULL;
-	slistNode_t *node = (slistNode_t *)lentry;
-	while (node->next)
+	slistNode_t **pslot = &lentry->head;
+	int idx = 0;
+	while (*pslot != NULL)
 	{
-		node = node->next;
+		pslot = &(*pslot)->next;
 		idx++;
 	}
-	node->next = item;
+	*pslot = item;
 	return idx;
 }
 
@@ -129,14 +129,13 @@ slistNode_t *cdsl_slistRemoveTail(slistEntry_t *lentry)
 	{
 		return NULL;
 	}
-	slistNode_t **cnode = (slistNode_t **)&lentry;
-	slistNode_t *tail = NULL;
-	while ((*cnode)->next != NULL)
+	slistNode_t **pslot = &lentry->head;
+	while ((*pslot)->next != NULL)
 	{
-		cnode = &(*cnode)->next;
+		pslot = &(*pslot)->next;
 	}
-	tail = (*cnode);
-	*cnode = NULL;
+	slistNode_t *tail = *pslot;
+	*pslot = NULL;
 	return tail;
 }
 
@@ -150,15 +149,15 @@ BOOL cdsl_slistRemove(slistEntry_t *lentry, slistNode_t *item)
 	{
 		return FALSE;
 	}
-	slistNode_t *cnode = (slistNode_t *)lentry;
-	while (cnode->next != NULL)
+	slistNode_t **pslot = &lentry->head;
+	while (*pslot != NULL)
 	{
-		if (cnode->next == item)
+		if (*pslot == item)
 		{
-			cnode->next = item->next;
+			*pslot = item->next;
 			return TRUE;
 		}
-		cnode = cnode->next;
+		pslot = &(*pslot)->next;
 	}
 	return FALSE;
 }
@@ -173,14 +172,13 @@ slistNode_t *cdsl_slistRemoveAt(slistEntry_t *entry, int idx)
 	{
 		return NULL;
 	}
-	slistNode_t *cnode = (slistNode_t *)entry;
-	slistNode_t *found = cnode;
-	while (idx--)
+	slistNode_t **pslot = &entry->head;
+	while (idx-- > 0)
 	{
-		cnode = cnode->next;
+		pslot = &(*pslot)->next;
 	}
-	found = cnode->next;
-	cnode->next = found->next;
+	slistNode_t *found = *pslot;
+	*pslot = found->next;
 	return found;
 }
 
