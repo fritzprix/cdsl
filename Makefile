@@ -10,7 +10,8 @@ VERSION=-D__MAJOR__=$(MAJOR) -D__MINOR__=$(MINOR)
 
 CC=$(CLANG)
 CXX=g++
-AR=llvm-ar
+# llvm-ar when available, else GNU ar (minimal CI runners may lack LLVM binutils)
+AR := $(shell command -v llvm-ar 2>/dev/null || command -v ar)
 PYTHON?=python3
 PIP=pip
 MKDIR=mkdir
