@@ -64,7 +64,7 @@ static DECLARE_FOREACH_CALLBACK(serialize_for_each)
 	const cdsl_serializer_t *serializer = args->ser_handler;
 	const cdsl_serializeExtInterface_t *ext_interface = args->ser_inherit;
 
-	uint8_t *data;
+	uint8_t *data = NULL;
 	base_treeSerNode_t ser_node = {0};
 	base_treeSerNode_t *ser_nodep = NULL;
 	size_t node_sz = sizeof(base_treeSerNode_t);
